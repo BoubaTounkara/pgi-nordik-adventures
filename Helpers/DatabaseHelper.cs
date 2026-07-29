@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.IO;
+using System.Text.Json;
 using MySql.Data.MySqlClient;
 
 namespace PGI.Helpers
@@ -10,7 +12,44 @@ namespace PGI.Helpers
     /// </summary>
     public class DatabaseHelper
     {
-        private static string connectionString = "***REMOVED***";
+        private static string connectionString = LoadConnectionString();
+
+        /// <summary>
+        /// Charge la chaîne de connexion, par ordre de priorité :
+        /// 1. le fichier appsettings.json (non versionné) situé à côté de l'exécutable ;
+        /// 2. les variables d'environnement PGI_DB_SERVER / PGI_DB_NAME / PGI_DB_UID / PGI_DB_PWD ;
+        /// 3. des valeurs locales par défaut, sans mot de passe en dur.
+        /// Copier appsettings.json.example vers appsettings.json et y renseigner vos identifiants.
+        /// </summary>
+        private static string LoadConnectionString()
+        {
+            // 1. Fichier de configuration non versionné (appsettings.json)
+            try
+            {
+                var configPath = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
+                if (File.Exists(configPath))
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(configPath));
+                    if (doc.RootElement.TryGetProperty("ConnectionStrings", out var section)
+                        && section.TryGetProperty("DefaultConnection", out var value)
+                        && !string.IsNullOrWhiteSpace(value.GetString()))
+                    {
+                        return value.GetString()!;
+                    }
+                }
+            }
+            catch
+            {
+                // Configuration illisible : on bascule sur les variables d'environnement.
+            }
+
+            // 2. Variables d'environnement, avec repli local (mot de passe vide par défaut)
+            var server = Environment.GetEnvironmentVariable("PGI_DB_SERVER") ?? "localhost";
+            var database = Environment.GetEnvironmentVariable("PGI_DB_NAME") ?? "NordikAdventuresERP";
+            var uid = Environment.GetEnvironmentVariable("PGI_DB_UID") ?? "root";
+            var pwd = Environment.GetEnvironmentVariable("PGI_DB_PWD") ?? string.Empty;
+            return $"Server={server};Database={database};Uid={uid};Pwd={pwd};";
+        }
 
         /// <summary>
         /// Obtenir une nouvelle connexion MySQL
